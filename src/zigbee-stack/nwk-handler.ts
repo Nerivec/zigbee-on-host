@@ -1536,7 +1536,7 @@ export class NWKHandler {
      * 05-3474-23 #3.4.8 (Link Status command)
      *
      * SPEC COMPLIANCE NOTES:
-     * - ✅ Fragments link list across multiple frames respecting MAX_PAYLOAD (27 entries per frame)
+     * - ✅ Fragments link list across multiple frames respecting max options
      * - ✅ Sets FIRST/LAST frame bits per Table 3-20 and repeats last link between frames as required
      * - ✅ Encodes incoming/outgoing cost nibble per spec definition
      * - ⚠️  Uses coordinator broadcast radius=1 as optimization (spec allows broader radius)
@@ -1555,29 +1555,34 @@ export class NWKHandler {
             return `===> NWK LINK_STATUS[links=${linksStr}]`;
         }, NS);
 
-        // TODO: check repeat logic
-        const linkSize = links.length * 3;
-        const maxLinksPayloadSize = ZigbeeNWKConsts.PAYLOAD_MIN_SIZE - 2; // 84 (- cmdId[1] - options[1])
-        const maxLinksPerFrame = (maxLinksPayloadSize / 3) | 0; // 27
-        const frameCount = Math.ceil((linkSize + 3) / maxLinksPayloadSize); // (+ repeated link[3])
+        const cmdHeaderSize = 2;
+        const linkSize = 3;
+        const maxLinksPerFrame = Math.min(
+            Math.floor((ZigbeeNWKConsts.PAYLOAD_MIN_SIZE - cmdHeaderSize) / linkSize),
+            ZigbeeNWKConsts.CMD_LINK_OPTION_COUNT_MASK,
+        );
         let linksOffset = 0;
+        let firstFrame = true;
 
-        for (let i = 0; i < frameCount; i++) {
-            const linkCount = links.length - i * maxLinksPerFrame;
-            const frameSize = 2 + Math.min(linkCount * 3, maxLinksPayloadSize);
+        while (true) {
+            const linkCount = Math.min(links.length - linksOffset, maxLinksPerFrame);
+            const lastFrame = linksOffset + linkCount === links.length;
+            const frameSize = cmdHeaderSize + linkCount * linkSize;
             const options =
-                (((i === 0 ? 1 : 0) << 5) & ZigbeeNWKConsts.CMD_LINK_OPTION_FIRST_FRAME) |
-                (((i === frameCount - 1 ? 1 : 0) << 6) & ZigbeeNWKConsts.CMD_LINK_OPTION_LAST_FRAME) |
-                (linkCount & ZigbeeNWKConsts.CMD_LINK_OPTION_COUNT_MASK);
+                (firstFrame ? ZigbeeNWKConsts.CMD_LINK_OPTION_FIRST_FRAME : 0) |
+                (lastFrame ? ZigbeeNWKConsts.CMD_LINK_OPTION_LAST_FRAME : 0) |
+                linkCount;
             const finalPayload = Buffer.allocUnsafe(frameSize);
             let finalPayloadOffset = 0;
+
             finalPayload.writeUInt8(ZigbeeNWKCommandId.LINK_STATUS, finalPayloadOffset);
             finalPayloadOffset += 1;
             finalPayload.writeUInt8(options, finalPayloadOffset);
             finalPayloadOffset += 1;
 
             for (let j = 0; j < linkCount; j++) {
-                const link = links[linksOffset];
+                const link = links[linksOffset + j];
+
                 finalPayload.writeUInt16LE(link.address, finalPayloadOffset);
                 finalPayloadOffset += 2;
                 finalPayload.writeUInt8(
@@ -1586,11 +1591,6 @@ export class NWKHandler {
                     finalPayloadOffset,
                 );
                 finalPayloadOffset += 1;
-
-                // last in previous frame is repeated first in next frame
-                if (j < linkCount - 1) {
-                    linksOffset++;
-                }
             }
 
             await this.sendCommand(
@@ -1602,6 +1602,13 @@ export class NWKHandler {
                 undefined, // nwkDest64
                 1, // nwkRadius
             );
+
+            if (lastFrame) {
+                break;
+            }
+
+            linksOffset += linkCount - 1;
+            firstFrame = false;
         }
     }
 

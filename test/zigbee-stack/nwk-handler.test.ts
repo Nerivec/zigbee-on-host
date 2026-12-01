@@ -307,6 +307,87 @@ describe("NWK Handler", () => {
 
             expect(mockMACHandler.sendFrame).toHaveBeenCalled();
         });
+
+        it.each([
+            [0, [[0, 0]]],
+            [1, [[0, 1]]],
+            [27, [[0, 27]]],
+            [28, [[0, 28]]],
+            [
+                29,
+                [
+                    [0, 28],
+                    [27, 2],
+                ],
+            ],
+            [
+                55,
+                [
+                    [0, 28],
+                    [27, 28],
+                ],
+            ],
+            [
+                56,
+                [
+                    [0, 28],
+                    [27, 28],
+                    [54, 2],
+                ],
+            ],
+            [
+                82,
+                [
+                    [0, 28],
+                    [27, 28],
+                    [54, 28],
+                ],
+            ],
+            [
+                83,
+                [
+                    [0, 28],
+                    [27, 28],
+                    [54, 28],
+                    [81, 2],
+                ],
+            ],
+        ])("sends %i link status commands", async (count, frames) => {
+            const links = Array.from({ length: count }, (_, address) => ({
+                address: address + 0x100,
+                incomingCost: address % 8,
+                outgoingCost: (address + 1) % 8,
+            }));
+            const sendCommandSpy = vi.spyOn(nwkHandler, "sendCommand").mockResolvedValue(true);
+
+            await nwkHandler.sendLinkStatus(links);
+
+            expect(sendCommandSpy).toHaveBeenCalledTimes(frames.length);
+
+            for (const [index, [start, frameLinkCount]] of frames.entries()) {
+                const options =
+                    frameLinkCount |
+                    (index === 0 ? ZigbeeNWKConsts.CMD_LINK_OPTION_FIRST_FRAME : 0) |
+                    (index === frames.length - 1 ? ZigbeeNWKConsts.CMD_LINK_OPTION_LAST_FRAME : 0);
+                const bytes = [ZigbeeNWKCommandId.LINK_STATUS, options];
+
+                for (const link of links.slice(start, start + frameLinkCount)) {
+                    bytes.push(link.address & 0xff, link.address >> 8, link.incomingCost | (link.outgoingCost << 4));
+                }
+
+                expect(bytes.length).toBeLessThanOrEqual(ZigbeeNWKConsts.PAYLOAD_MIN_SIZE);
+                expect(sendCommandSpy).toHaveBeenNthCalledWith(
+                    index + 1,
+                    ZigbeeNWKCommandId.LINK_STATUS,
+                    Buffer.from(bytes),
+                    true,
+                    ZigbeeConsts.COORDINATOR_ADDRESS,
+                    ZigbeeConsts.BCAST_DEFAULT,
+                    undefined,
+                    1,
+                );
+            }
+        });
     });
 
     describe("NWK Command Processing", () => {
