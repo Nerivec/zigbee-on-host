@@ -1,3 +1,4 @@
+import { randomBytes, randomInt } from "node:crypto";
 import { mkdirSync, rmSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -15,6 +16,7 @@ import {
     TrustCenterKeyRequestPolicy,
 } from "../../src/zigbee-stack/stack-context.js";
 
+const randomBigInt = (): bigint => BigInt(`0x${randomBytes(8).toString("hex")}`);
 const createNetParams = (): NetworkParameters => ({
     eui64: 0x00124b0012345678n,
     panId: 0x1a62,
@@ -486,6 +488,66 @@ describe("StackContext", () => {
             const restoredKey = reloadedContext.getAppLinkKey(device64, reloadedContext.netParams.eui64);
 
             expect(restoredKey).toStrictEqual(appLinkKey);
+        });
+
+        it("saves and reloads a large network with varied routes and app link keys", async () => {
+            for (let i = 0; i < 250; i++) {
+                const device64 = randomBigInt();
+                const address16 = i + 1;
+
+                context.deviceTable.set(device64, {
+                    address16,
+                    capabilities: undefined,
+                    authorized: randomInt(2) === 1,
+                    neighbor: randomInt(2) === 1,
+                    lastTransportedNetworkKeySeq: i % 2 === 0 ? undefined : randomInt(256),
+                    recentLQAs: [],
+                    incomingNWKFrameCounter: undefined,
+                    endDeviceTimeout: undefined,
+                    linkStatusMisses: 0,
+                });
+                context.address16ToAddress64.set(address16, device64);
+
+                const routeCount = i % 4;
+                const routes: SourceRouteTableEntry[] = Array.from({ length: routeCount }, () => ({
+                    relayAddresses: Array.from({ length: i % 6 }, () => randomInt(0x10000)),
+                    pathCost: randomInt(256),
+                    lastUpdated: Date.now() - randomInt(100000),
+                    failureCount: 0,
+                    lastUsed: undefined,
+                }));
+
+                if (routes.length > 0) {
+                    context.sourceRouteTable.set(address16, routes);
+                }
+
+                for (let keyIndex = 0; keyIndex < i % 3; keyIndex++) {
+                    context.setAppLinkKey(device64, randomBigInt(), randomBytes(16));
+                }
+            }
+
+            const expectedRoutes = new Map(context.sourceRouteTable);
+
+            // bogus, not linked to an actual device, not saved
+            context.sourceRouteTable.set(0xfffe, [
+                { relayAddresses: [1, 2], pathCost: 1, lastUpdated: Date.now(), failureCount: 0, lastUsed: undefined },
+            ]);
+            await context.saveState();
+
+            const statePath = join(saveDir, "zoh.save");
+            const saved = await readFile(statePath);
+
+            expect(saved.length).toStrictEqual(22660);
+            expect(saved.at(-1)).toStrictEqual(TLVTag.END_MARKER);
+
+            const reloadedContext = new StackContext(mockStackContextCallbacks, statePath, createNetParams());
+
+            await reloadedContext.loadState();
+
+            expect(reloadedContext.deviceTable).toStrictEqual(context.deviceTable);
+            expect(reloadedContext.sourceRouteTable).toStrictEqual(expectedRoutes);
+            expect(reloadedContext.appLinkKeyTable).toStrictEqual(context.appLinkKeyTable);
+            expect(reloadedContext.address16ToAddress64).toStrictEqual(context.address16ToAddress64);
         });
 
         it("loads state with trailing padding after end marker", async () => {

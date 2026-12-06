@@ -502,27 +502,47 @@ export function readSourceRouteTLVs(buffer: Buffer, startOffset: number, endOffs
 }
 
 /**
- * Calculate total size needed for network state with current device count.
- * Provides an upper bound estimate for buffer allocation.
- * @param deviceCount
- * @returns
+ * Calculate upper bound size: EUI64 (2 + 8) + PAN_ID (2 + 2) + EXTENDED_PAN_ID (2 + 8) + CHANNEL (2 + 1) + NWK_UPDATE_ID (2 + 1) +
+ * TX_POWER (2 + 1) + NETWORK_KEY (2 + 16) + NETWORK_KEY_FRAME_COUNTER (2 + 4) + NETWORK_KEY_SEQUENCE_NUMBER (2 + 1) +
+ * TC_KEY (2 + 16) + TC_KEY_FRAME_COUNTER (2 + 4)
  */
-export function estimateTLVStateSize(deviceCount: number, appLinkKeyCount = 0): number {
-    // version + network parameters
-    let size = 250;
-    // each device entry + source routes (to ~10% of network, min 5)
-    const avgDeviceSize = 50 + Math.max(Math.ceil(deviceCount * 0.1), 5) * 15;
-    size += deviceCount * calculateTLVSize(avgDeviceSize);
+function networkParametersSize(): number {
+    return (
+        calculateTLVSize(8) +
+        calculateTLVSize(2) +
+        calculateTLVSize(8) +
+        calculateTLVSize(1) +
+        calculateTLVSize(1) +
+        calculateTLVSize(1) +
+        calculateTLVSize(ZigbeeConsts.SEC_KEYSIZE) +
+        calculateTLVSize(4) +
+        calculateTLVSize(1) +
+        calculateTLVSize(ZigbeeConsts.SEC_KEYSIZE) +
+        calculateTLVSize(4)
+    );
+}
 
-    if (appLinkKeyCount > 0) {
-        const appLinkEntrySize = 8 + 8 + 1 + 16;
-        size += appLinkKeyCount * calculateTLVSize(appLinkEntrySize);
+/** Calculate total size needed for network state with current device count. */
+export function calculateStateSize(deviceCount: number, sourceRouteTable: Map<number, SourceRouteTableEntry[]>, appLinkKeyCount = 0): number {
+    // version + end marker + network parameters + devices
+    let size = calculateTLVSize(1) + 1 + networkParametersSize() + deviceCount * calculateTLVSize(deviceEntryBaseSize());
+
+    for (const [_, sourceRouteEntries] of sourceRouteTable) {
+        for (const entry of sourceRouteEntries) {
+            size += calculateTLVSize(sourceRouteEntrySize(entry.relayAddresses.length));
+        }
     }
 
-    // end marker
-    size += 1;
+    if (appLinkKeyCount > 0) {
+        size += appLinkKeyCount * calculateTLVSize(appLinkKeyEntrySize());
+    }
 
     return size;
+}
+
+/** Calculate upper bound size: PATH_COST (2 + 1) + optional RELAY_ADDRESSES (2-3 + n*2) + LAST_UPDATED (2 + 6) */
+function sourceRouteEntrySize(relayAddressCount: number): number {
+    return calculateTLVSize(1) + (relayAddressCount > 0 ? calculateTLVSize(relayAddressCount * 2) : 0) + calculateTLVSize(6);
 }
 
 /**
@@ -533,9 +553,7 @@ export function estimateTLVStateSize(deviceCount: number, appLinkKeyCount = 0): 
  * @returns Buffer containing the TLV-encoded source route entry.
  */
 export function serializeSourceRouteEntry(pathCost: number, relayAddresses: number[], lastUpdated: number): Buffer {
-    // Calculate size: path cost (3) + relay addresses (2-3 + n*2) + lastUpdated (2-3 + 6)
-    const size = calculateTLVSize(1) + calculateTLVSize(relayAddresses.length * 2) + calculateTLVSize(6);
-    const buffer = Buffer.allocUnsafe(size);
+    const buffer = Buffer.allocUnsafe(sourceRouteEntrySize(relayAddresses.length));
     let offset = 0;
 
     offset = writeTLVUInt8(buffer, offset, SourceRouteTLVTag.PATH_COST, pathCost);
@@ -562,6 +580,14 @@ export function serializeSourceRouteEntry(pathCost: number, relayAddresses: numb
 }
 
 /**
+ * Calculate upper bound base size (no source routes): DEVICE_ADDRESS64 (2 + 8) + DEVICE_ADDRESS16 (2 + 2) + DEVICE_CAPABILITIES (2 + 1) +
+ * DEVICE_AUTHORIZED (2 + 1) + DEVICE_NEIGHBOR (2 + 1) + DEVICE_LAST_NWK_KEY_SEQ (2 + 1)
+ */
+function deviceEntryBaseSize(): number {
+    return calculateTLVSize(8) + calculateTLVSize(2) + calculateTLVSize(1) + calculateTLVSize(1) + calculateTLVSize(1) + calculateTLVSize(1);
+}
+
+/**
  * Serialize device entry with source routes to TLV format.
  * @param address64
  * @param address16
@@ -580,16 +606,15 @@ export function serializeDeviceEntry(
     lastTransportedNetworkKeySeq: number | undefined,
     sourceRouteEntries?: SourceRouteTableEntry[],
 ): Buffer {
-    // Estimate size generously
-    let estimatedSize = 100; // base fields with TLV overhead
+    let size = deviceEntryBaseSize();
 
     if (sourceRouteEntries) {
         for (const entry of sourceRouteEntries) {
-            estimatedSize += calculateTLVSize(50 + entry.relayAddresses.length * 2);
+            size += calculateTLVSize(sourceRouteEntrySize(entry.relayAddresses.length));
         }
     }
 
-    const buffer = Buffer.allocUnsafe(estimatedSize);
+    const buffer = Buffer.allocUnsafe(size);
     let offset = 0;
     // Write device core fields
     offset = writeTLVBigUInt64LE(buffer, offset, DeviceTLVTag.DEVICE_ADDRESS64, address64);
@@ -613,8 +638,12 @@ export function serializeDeviceEntry(
     return buffer.subarray(0, offset);
 }
 
+function appLinkKeyEntrySize(): number {
+    return 16 + ZigbeeConsts.SEC_KEYSIZE;
+}
+
 export function serializeAppLinkKeyEntry(deviceA: bigint, deviceB: bigint, key: Buffer): Buffer {
-    const payload = Buffer.allocUnsafe(16 + ZigbeeConsts.SEC_KEYSIZE);
+    const payload = Buffer.allocUnsafe(appLinkKeyEntrySize());
     let offset = 0;
 
     offset = payload.writeBigUInt64LE(deviceA, offset);

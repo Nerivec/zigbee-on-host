@@ -17,7 +17,7 @@ import type { ZigbeeNWKGPHeader } from "../zigbee/zigbee-nwkgp.js";
 import { encodeCoordinatorDescriptors } from "./descriptors.js";
 import { CONFIG_NWK_MAX_HOPS } from "./nwk-handler.js";
 import {
-    estimateTLVStateSize,
+    calculateStateSize,
     type ParsedState,
     readTLVs,
     SAVE_FORMAT_VERSION,
@@ -798,8 +798,8 @@ export class StackContext {
         // HOT PATH: Map RSSI to LQI if not provided
         let quality = signalQuality ?? this.mapRSSIToLQI(signalStrength);
         // HOT PATH: Clamp to valid ranges using ternary
-        const strength = signalStrength < this.rssiMin ? this.rssiMin : signalStrength > this.rssiMax ? this.rssiMax : signalStrength;
-        quality = quality < this.lqiMin ? this.lqiMin : quality > this.lqiMax ? this.lqiMax : quality;
+        const strength = signalStrength < this.rssiMin ? this.rssiMin : Math.min(signalStrength, this.rssiMax);
+        quality = quality < this.lqiMin ? this.lqiMin : Math.min(quality, this.lqiMax);
         // HOT PATH: Pre-calculate range deltas
         const lqiRange = this.lqiMax - this.lqiMin;
         const rssiRange = this.rssiMax - this.rssiMin;
@@ -896,7 +896,7 @@ export class StackContext {
     public decrementRadius(radius: number): number {
         const newRadius = (radius === 0 ? CONFIG_NWK_MAX_HOPS : radius) - 1;
 
-        return newRadius < 1 ? 1 : newRadius;
+        return Math.max(newRadius, 1);
     }
 
     /**
@@ -1032,8 +1032,7 @@ export class StackContext {
      * - END_MARKER
      */
     public async saveState(): Promise<void> {
-        // estimate buffer size (generous upper bound)
-        const estimatedSize = estimateTLVStateSize(this.deviceTable.size, this.appLinkKeyTable.size);
+        const estimatedSize = calculateStateSize(this.deviceTable.size, this.sourceRouteTable, this.appLinkKeyTable.size);
         const state = Buffer.allocUnsafe(estimatedSize);
         let offset = 0;
 
