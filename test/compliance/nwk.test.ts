@@ -2748,4 +2748,19 @@ describe("Zigbee 3.0 Network Layer (NWK) Compliance", () => {
         //     expect(entry.pathCost).toStrictEqual(CONFIG_NWK_MAX_SOURCE_ROUTE + 1);
         // });
     });
+
+    it("rejects NWK frame that exceeds limit by 1 byte", async () => {
+        await expect(
+            nwkHandler.sendCommand(
+                ZigbeeNWKCommandId.LINK_STATUS,
+                Buffer.alloc(83),
+                true,
+                ZigbeeConsts.COORDINATOR_ADDRESS,
+                ZigbeeConsts.BCAST_DEFAULT,
+                undefined,
+                1,
+            ),
+        ).rejects.toThrow("NWK frame exceeds maximum size");
+        expect(mockMACHandlerCallbacks.onSendFrame).not.toHaveBeenCalled();
+    });
 });

@@ -1339,7 +1339,7 @@ describe("IEEE 802.15.4-2020 MAC Layer Compliance", () => {
             const destination64 = TEST_DEVICE_EUI64;
             registerNeighborDevice(context, destination16, destination64);
 
-            const oversizePayload = Buffer.alloc(ZigbeeMACConsts.PAYLOAD_MAX_SIZE, 0xbb);
+            const oversizePayload = Buffer.alloc(ZigbeeMACConsts.FRAME_MAX_SIZE, 0xbb);
             mockMACHandlerCallbacks.onSendFrame = vi.fn().mockResolvedValue(undefined);
 
             await expect(
@@ -1588,5 +1588,11 @@ describe("IEEE 802.15.4-2020 MAC Layer Compliance", () => {
                 new Error("Unsupported MAC frame: security enabled"),
             );
         });
+    });
+
+    it("rejects MAC frame that exceeds limit by 1 byte", async () => {
+        await expect(
+            macHandler.sendCommand(MACCommandId.ASSOC_RSP, ZigbeeConsts.COORDINATOR_ADDRESS, undefined, false, Buffer.alloc(116)),
+        ).rejects.toThrow("MAC frame exceeds maximum size");
     });
 });

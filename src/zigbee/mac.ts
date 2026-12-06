@@ -1141,13 +1141,18 @@ export function decodeMACPayload(data: Buffer, offset: number, frameControl: MAC
  * SPEC COMPLIANCE NOTES:
  * - ✅ Emits canonical MAC frames with Zigbee-safe payload length and CRC tail
  * - ✅ Shares encoding path with general 802.15.4 data while honouring Zigbee restrictions
- * - ⚠️  Assumes caller already prepared payload within MAC safe size
+ * - ✅ Rejects payloads that would exceed the maximum MAC frame size
  * DEVICE SCOPE: All logical devices.
  */
 export function encodeMACFrame(header: MACHeader, payload: Buffer): Buffer {
     let offset = 0;
-    const data = Buffer.allocUnsafe(ZigbeeMACConsts.PAYLOAD_MAX_SIZE);
+    const data = Buffer.allocUnsafe(ZigbeeMACConsts.FRAME_MAX_SIZE);
     offset = encodeMACHeader(data, offset, header, false);
+
+    if (offset + payload.byteLength + ZigbeeMACConsts.FCS_LEN > data.byteLength) {
+        throw new RangeError("MAC frame exceeds maximum size");
+    }
+
     offset += payload.copy(data, offset);
     offset = data.writeUInt16LE(crc16CCITT(data.subarray(0, offset)), offset);
 
@@ -1181,17 +1186,22 @@ export type MACHeaderZigbee = {
  * SPEC COMPLIANCE NOTES:
  * - ✅ Forces frame version to 2003 as mandated for Zigbee data/command frames
  * - ✅ Encodes only Zigbee-relevant addressing fields for NWK hot path efficiency
- * - ⚠️  Caller must enforce payload length not exceeding Zigbee safe payload size
+ * - ✅ Rejects payloads that would exceed the maximum MAC frame size
  * DEVICE SCOPE: All logical devices.
  */
 export function encodeMACFrameZigbee(header: MACHeaderZigbee, payload: Buffer): Buffer {
     let offset = 0;
-    const data = Buffer.allocUnsafe(ZigbeeMACConsts.PAYLOAD_MAX_SIZE); // TODO: optimize with max Zigbee header length
+    const data = Buffer.allocUnsafe(ZigbeeMACConsts.FRAME_MAX_SIZE);
 
     // always transmit with v2003 (0) frame version @see D.6 Frame Version Value of 05-3474-23
     header.frameControl.frameVersion = MACFrameVersion.V2003;
 
     offset = encodeMACHeader(data, offset, header, true); // zigbee hotpath
+
+    if (offset + payload.byteLength + ZigbeeMACConsts.FCS_LEN > data.byteLength) {
+        throw new RangeError("MAC frame exceeds maximum size");
+    }
+
     offset += payload.copy(data, offset);
     offset = data.writeUInt16LE(crc16CCITT(data.subarray(0, offset)), offset);
 

@@ -2981,4 +2981,21 @@ describe("Zigbee 3.0 Application Support (APS) Layer Compliance", () => {
             expect(encoded.length).toBeLessThanOrEqual(ZigbeeAPSConsts.FRAME_MAX_SIZE);
         });
     });
+
+    it("rejects APS frame that exceeds limit by 1 byte", async () => {
+        await expect(
+            apsHandler.sendCommand(
+                ZigbeeAPSCommandId.RELAY_MESSAGE_DOWNSTREAM,
+                Buffer.alloc(107),
+                ZigbeeNWKRouteDiscovery.SUPPRESS,
+                true,
+                ZigbeeConsts.BCAST_DEFAULT,
+                undefined,
+                ZigbeeAPSDeliveryMode.UNICAST,
+                undefined,
+                false,
+            ),
+        ).rejects.toThrow("APS frame exceeds maximum size");
+        expect(mockMACHandlerCallbacks.onSendFrame).not.toHaveBeenCalled();
+    });
 });

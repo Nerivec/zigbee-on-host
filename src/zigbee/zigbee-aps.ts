@@ -465,10 +465,19 @@ export function encodeZigbeeAPSFrame(
         // the octet string `a` SHALL be the string ApsHeader || Auxiliary-Header and the octet string `m` SHALL be the string Payload
         const [cryptedPayload, authTag, eOutOffset] = encryptZigbeePayload(data, offset, payload, securityHeader!, encryptKey);
         offset = eOutOffset;
+
+        if (offset + cryptedPayload.byteLength + authTag.byteLength > data.byteLength) {
+            throw new RangeError("APS frame exceeds maximum size");
+        }
+
         offset += cryptedPayload.copy(data, offset);
         offset += authTag.copy(data, offset);
 
         return data.subarray(0, offset);
+    }
+
+    if (offset + payload.byteLength > data.byteLength) {
+        throw new RangeError("APS frame exceeds maximum size");
     }
 
     offset += payload.copy(data, offset);

@@ -1557,8 +1557,10 @@ export class NWKHandler {
 
         const cmdHeaderSize = 2;
         const linkSize = 3;
+        // extended source + NWK security header + MIC.
+        const nwkExtOverhead = 8 + 14 + 4;
         const maxLinksPerFrame = Math.min(
-            Math.floor((ZigbeeNWKConsts.PAYLOAD_MIN_SIZE - cmdHeaderSize) / linkSize),
+            Math.floor((ZigbeeNWKConsts.PAYLOAD_MAX_SIZE - nwkExtOverhead - cmdHeaderSize) / linkSize),
             ZigbeeNWKConsts.CMD_LINK_OPTION_COUNT_MASK,
         );
         let linksOffset = 0;

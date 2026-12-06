@@ -508,7 +508,7 @@ export function decodeZigbeeNWKPayload(
  * SPEC COMPLIANCE NOTES:
  * - ✅ Constructs NWK frame then encrypts/authenticates payload per Zigbee security flag
  * - ✅ Copies authentication tag trailing bytes as mandated by CCM*
- * - ⚠️  Caller must ensure payload length respects NWK/APS combined MTU when security enabled
+ * - ✅ Rejects payloads that would exceed the maximum NWK frame size
  * DEVICE SCOPE: All logical devices
  */
 export function encodeZigbeeNWKFrame(
@@ -525,10 +525,19 @@ export function encodeZigbeeNWKFrame(
     if (header.frameControl.security) {
         const [cryptedPayload, authTag, eOutOffset] = encryptZigbeePayload(data, offset, payload, securityHeader!, encryptKey);
         offset = eOutOffset;
+
+        if (offset + cryptedPayload.byteLength + authTag.byteLength > data.byteLength) {
+            throw new RangeError("NWK frame exceeds maximum size");
+        }
+
         offset += cryptedPayload.copy(data, offset);
         offset += authTag.copy(data, offset);
 
         return data.subarray(0, offset);
+    }
+
+    if (offset + payload.byteLength > data.byteLength) {
+        throw new RangeError("NWK frame exceeds maximum size");
     }
 
     offset += payload.copy(data, offset);

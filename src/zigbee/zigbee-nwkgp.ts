@@ -557,6 +557,11 @@ export function encodeZigbeeNWKGPFrame(
         computedAuthTag.copy(decryptedData, payload.byteLength);
 
         const [authTag, encryptedPayload] = aes128CcmStar(header.micSize!, decryptKey, nonce, decryptedData);
+
+        if (offset + encryptedPayload.byteLength + authTag.byteLength > data.byteLength) {
+            throw new RangeError("NWKGP frame exceeds maximum size");
+        }
+
         offset += encryptedPayload.copy(data, offset);
 
         authTag.copy(data, offset); // at end
@@ -567,6 +572,10 @@ export function encodeZigbeeNWKGPFrame(
         const decryptedData = Buffer.allocUnsafe(payload.byteLength + header.micSize!); // payload + auth tag
 
         payload.copy(decryptedData, 0);
+
+        if (offset + payload.byteLength + header.micSize! > data.byteLength) {
+            throw new RangeError("NWKGP frame exceeds maximum size");
+        }
 
         offset += payload.copy(data, offset);
 
@@ -580,6 +589,10 @@ export function encodeZigbeeNWKGPFrame(
 
         offset += header.micSize!;
     } else {
+        if (offset + payload.byteLength > data.byteLength) {
+            throw new RangeError("NWKGP frame exceeds maximum size");
+        }
+
         offset += payload.copy(data, offset);
     }
 
