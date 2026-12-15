@@ -54,7 +54,7 @@ export interface TransportInterfaceEventMap {
 }
 
 export interface TransportInterface extends EventEmitter<TransportInterfaceEventMap> {
-    write(buffer: Buffer): boolean;
+    write(data: Buffer): Promise<void>;
 }
 
 export class OTRCPDriver {
@@ -391,7 +391,7 @@ export class OTRCPDriver {
             waiter = this.waitForTID(spinelFrame.header.tid, timeout);
         }
 
-        this.transport.write(hdlcFrame);
+        await this.transport.write(hdlcFrame);
 
         if (waiter !== undefined) {
             return await waiter;
@@ -713,7 +713,7 @@ export class OTRCPDriver {
         await this.context.loadState();
 
         // flush
-        this.transport.write(Buffer.from([HdlcReservedByte.FLAG]));
+        await this.transport.write(Buffer.from([HdlcReservedByte.FLAG]));
 
         // Example output:
         //   Protocol version: 4.3
