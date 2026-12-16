@@ -1748,6 +1748,50 @@ describe("OT RCP Driver", () => {
             expect(waitForTIDSpy).toHaveBeenCalledWith(nextTidFromStartup, 10000);
         });
 
+        it("sends STREAM_RAW frames one at a time", async () => {
+            const writeSpy = vi.spyOn(driver.transport, "write");
+            writeSpy.mockClear();
+
+            const p1 = driver.macHandler.sendFrame(1, NETDEF_ACK_FRAME_FROM_COORD, undefined, undefined);
+            const p2 = driver.macHandler.sendFrame(2, NETDEF_MTORR_FRAME_FROM_COORD, undefined, undefined);
+            const p3 = driver.macHandler.sendFrame(3, NETDEF_ACK_FRAME_FROM_COORD, undefined, undefined);
+            await vi.advanceTimersByTimeAsync(10);
+
+            expect(writeSpy).toHaveBeenCalledTimes(1);
+
+            // failed send does not block the next
+            driver.transport.emit("data", makeSpinelLastStatus(nextTidFromStartup, SpinelStatus.NO_ACK));
+            await vi.advanceTimersByTimeAsync(10);
+
+            expect(writeSpy).toHaveBeenCalledTimes(2);
+
+            // timed out send does not block the next
+            await vi.advanceTimersByTimeAsync(10000);
+
+            expect(writeSpy).toHaveBeenCalledTimes(3);
+
+            driver.transport.emit("data", makeSpinelLastStatus(nextTidFromStartup + 2));
+            await vi.advanceTimersByTimeAsync(10);
+
+            await expect(p1).resolves.toStrictEqual(false);
+            await expect(p2).resolves.toStrictEqual(false);
+            await expect(p3).resolves.toStrictEqual(true);
+        });
+
+        it("does not hold STREAM_RAW frames behind sends dropped by stop", async () => {
+            const writeSpy = vi.spyOn(driver.transport, "write");
+
+            void driver.macHandler.sendFrame(1, NETDEF_ACK_FRAME_FROM_COORD, undefined, undefined);
+            void driver.macHandler.sendFrame(2, NETDEF_MTORR_FRAME_FROM_COORD, undefined, undefined);
+            await vi.advanceTimersByTimeAsync(10);
+            await mockStop(driver);
+            writeSpy.mockClear();
+
+            void driver.macHandler.sendFrame(3, NETDEF_ACK_FRAME_FROM_COORD, undefined, undefined);
+
+            expect(writeSpy).toHaveBeenCalledTimes(1);
+        });
+
         it("sends frame NETDEF_MTORR_FRAME_FROM_COORD and receives LAST_STATUS response", async () => {
             const waitForTIDSpy = vi.spyOn(driver, "waitForTID");
 
