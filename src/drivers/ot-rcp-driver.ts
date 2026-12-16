@@ -100,6 +100,8 @@ export class OTRCPDriver {
             reject: (error: Error) => void;
         }
     >();
+    /** Last queued STREAM_RAW transmit. The RCP holds one TX frame, so the next one waits for its LAST_STATUS */
+    #streamRawTail: Promise<void> | undefined;
 
     #networkUp = false;
 
@@ -410,7 +412,19 @@ export class OTRCPDriver {
     }
 
     public async sendStreamRaw(payload: Buffer): Promise<void> {
-        await this.setProperty(writePropertyStreamRaw(payload, this.#streamRawConfig));
+        const data = writePropertyStreamRaw(payload, this.#streamRawConfig);
+        const prev = this.#streamRawTail;
+        const send = prev === undefined ? this.setProperty(data) : prev.then(() => this.setProperty(data));
+        const tail = send.catch(() => {});
+        this.#streamRawTail = tail;
+
+        try {
+            await send;
+        } finally {
+            if (this.#streamRawTail === tail) {
+                this.#streamRawTail = undefined;
+            }
+        }
     }
 
     /**
@@ -773,6 +787,8 @@ export class OTRCPDriver {
         }
 
         this.#tidWaiters.clear();
+        // sends behind cleared waiters never settle, do not chain new ones to them
+        this.#streamRawTail = undefined;
 
         if (networkWasUp) {
             // TODO: proper spinel/radio shutdown?
