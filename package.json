@@ -40,10 +40,10 @@
     },
     "homepage": "https://github.com/Nerivec/zigbee-on-host#readme",
     "devDependencies": {
-        "@biomejs/biome": "^2.6.10",
+        "@biomejs/biome": "^2.6.12",
         "@types/node": "^24.19.4",
         "@vitest/coverage-v8": "^5.0.5",
-        "typescript": "^7.0.2",
+        "typescript": "^7.1.2",
         "vitest": "^5.0.0"
     }
 }
