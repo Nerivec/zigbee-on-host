@@ -8,7 +8,7 @@ import {
     type MACHeader,
     ZigbeeMACConsts,
 } from "../zigbee/mac.js";
-import { ZigbeeConsts, ZigbeeKeyType, type ZigbeeSecurityHeader, ZigbeeSecurityLevel } from "../zigbee/zigbee.js";
+import { isBroadcastForCoordinator, ZigbeeConsts, ZigbeeKeyType, type ZigbeeSecurityHeader, ZigbeeSecurityLevel } from "../zigbee/zigbee.js";
 import {
     encodeZigbeeAPSFrame,
     ZigbeeAPSCommandId,
@@ -20,6 +20,7 @@ import {
     ZigbeeAPSUpdateDeviceStatus,
 } from "../zigbee/zigbee-aps.js";
 import { encodeZigbeeNWKFrame, ZigbeeNWKConsts, ZigbeeNWKFrameType, type ZigbeeNWKHeader, ZigbeeNWKRouteDiscovery } from "../zigbee/zigbee-nwk.js";
+import { matchOtaServerEndpoint } from "./descriptors.js";
 import type { MACHandler } from "./mac-handler.js";
 import { CONFIG_NWK_MAX_HOPS, type NWKHandler } from "./nwk-handler.js";
 import { ApplicationKeyRequestPolicy, type StackCallbacks, type StackContext, TrustCenterKeyRequestPolicy } from "./stack-context.js";
@@ -2616,6 +2617,10 @@ export class APSHandler {
             case ZigbeeConsts.ACTIVE_ENDPOINTS_REQUEST: {
                 return Buffer.from(this.#context.configAttributes.activeEndpoints); // copy
             }
+            case ZigbeeConsts.MATCH_DESCRIPTORS_REQUEST: {
+                const endpoint = matchOtaServerEndpoint(requestData);
+                return endpoint === undefined ? undefined : Buffer.from([0, 0, 0, 0, 1, endpoint]);
+            }
             case ZigbeeConsts.LQI_TABLE_REQUEST: {
                 return this.getLQITableResponse(requestData[1 /* 0 is tsn */]);
             }
@@ -2644,6 +2649,10 @@ export class APSHandler {
             switch (clusterId) {
                 case ZigbeeConsts.NETWORK_ADDRESS_REQUEST: {
                     return data.readBigUInt64LE(1 /* skip seq num */) === this.#context.netParams.eui64;
+                }
+
+                case ZigbeeConsts.MATCH_DESCRIPTORS_REQUEST: {
+                    return isBroadcastForCoordinator(nwkDst16) && matchOtaServerEndpoint(data) !== undefined;
                 }
 
                 case ZigbeeConsts.IEEE_ADDRESS_REQUEST:

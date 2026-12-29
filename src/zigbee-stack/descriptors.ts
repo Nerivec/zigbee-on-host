@@ -1,5 +1,5 @@
 import { ZigbeeMACConsts } from "../zigbee/mac.js";
-import { ZigbeeConsts } from "../zigbee/zigbee.js";
+import { isBroadcastForCoordinator, ZigbeeConsts } from "../zigbee/zigbee.js";
 
 const MAC_CAPABILITIES =
     (1 & 0x01) | // alternatePANCoordinator
@@ -23,6 +23,7 @@ const SERVER_MASK =
     ((0 << 8) & 0x100) | // reserved2
     ((22 << 9) & 0xfe00); // stackComplianceRevision TODO: update to 23 once properly supported
 
+const OTA_UPGRADE_CLUSTER = 0x0019;
 const EP_HA = 1;
 const EP_HA_PROFILE_ID = 0x0104;
 const EP_HA_DEVICE_ID = 0x65;
@@ -32,7 +33,7 @@ const EP_HA_INPUT_CLUSTERS = [
     0x0006, // On/off
     0x0008, // Level Control
     0x000a, // Time
-    0x0019, // Over the Air Bootloading
+    OTA_UPGRADE_CLUSTER,
     0x001a, // Power Profile
     0x0300, // Color Control
 ];
@@ -67,6 +68,36 @@ const EP_GP_OUTPUT_CLUSTERS = [
 ];
 
 const ACTIVE_ENDPOINTS_RESPONSE = [0x00, 0x00, 0x00, 0x00, 2, EP_HA, EP_GP];
+
+/** 05-3474-23 #2.4.3.1.7 and #2.4.4.2.7.2, limited to OTA server discovery. */
+export function matchOtaServerEndpoint(data: Buffer): number | undefined {
+    if (data.length < 7) {
+        return undefined;
+    }
+
+    const address = data.readUInt16LE(1); // skip TSN
+    if (address !== ZigbeeConsts.COORDINATOR_ADDRESS && !isBroadcastForCoordinator(address)) {
+        return undefined;
+    }
+
+    const profileId = data.readUInt16LE(3);
+    if (profileId !== EP_HA_PROFILE_ID && profileId !== 0xffff) {
+        return undefined;
+    }
+
+    const outputCountOffset = 6 + data[5] * 2;
+    if (outputCountOffset >= data.length || data.length !== outputCountOffset + 1 + data[outputCountOffset] * 2) {
+        return undefined;
+    }
+
+    for (let offset = 6; offset < outputCountOffset; offset += 2) {
+        if (data.readUInt16LE(offset) === OTA_UPGRADE_CLUSTER) {
+            return EP_HA;
+        }
+    }
+
+    return undefined;
+}
 
 export function encodeCoordinatorDescriptors(eui64: bigint): [address: Buffer, node: Buffer, power: Buffer, simple: Buffer, activeEndpoints: Buffer] {
     // works for both NETWORK & IEEE response

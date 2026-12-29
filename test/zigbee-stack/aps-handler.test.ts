@@ -1164,6 +1164,73 @@ describe("APS Handler", () => {
             expect(apsHandler.isZDORequestForCoordinator(ZigbeeConsts.NODE_DESCRIPTOR_REQUEST, 0x1234, undefined, data4)).toStrictEqual(false);
         });
 
+        describe("OTA server discovery", () => {
+            it.each([
+                ["broadcast", 0xfffd, [0x42, 0xfd, 0xff, 0x04, 0x01, 1, 0x19, 0, 0]],
+                ["unicast", 0x0000, [0x73, 0, 0, 0x04, 0x01, 2, 0x34, 0x12, 0x19, 0, 1, 0x06, 0]],
+                ["wildcard profile", 0xfffd, [0x55, 0xff, 0xff, 0xff, 0xff, 2, 0x19, 0, 0x19, 0, 0]],
+            ] as const)("should unicast one Match_Desc_rsp for %s", async (_, destination16, bytes) => {
+                const sendData = vi.spyOn(apsHandler, "sendData").mockResolvedValue(1);
+                const nwkHeader = { source16: 0x1234, destination16 } as ZigbeeNWKHeader;
+                const apsHeader = {
+                    frameControl: {
+                        frameType: ZigbeeAPSFrameType.DATA,
+                        deliveryMode: destination16 === 0 ? ZigbeeAPSDeliveryMode.UNICAST : ZigbeeAPSDeliveryMode.BCAST,
+                    },
+                    profileId: 0,
+                    clusterId: 0x0006,
+                    sourceEndpoint: 0,
+                    destEndpoint: 0,
+                } as ZigbeeAPSHeader;
+
+                await apsHandler.processFrame(Buffer.from(bytes), createMACHeader(), nwkHeader, apsHeader, 150);
+
+                expect(sendData).toHaveBeenCalledExactlyOnceWith(
+                    Buffer.from([bytes[0], 0, 0, 0, 1, 1]),
+                    ZigbeeNWKRouteDiscovery.SUPPRESS,
+                    0x1234,
+                    undefined,
+                    ZigbeeAPSDeliveryMode.UNICAST,
+                    0x8006,
+                    0,
+                    0,
+                    0,
+                    undefined,
+                );
+            });
+
+            it.each([
+                ["another node", [1, 0x34, 0x12, 4, 1, 1, 0x19, 0, 0]],
+                ["reserved address", [1, 0xfe, 0xff, 4, 1, 1, 0x19, 0, 0]],
+                ["another profile", [1, 0, 0, 0xe0, 0xa1, 1, 0x19, 0, 0]],
+                ["Time only", [1, 0, 0, 4, 1, 1, 0x0a, 0, 0]],
+                ["OTA output only", [1, 0, 0, 4, 1, 0, 1, 0x19, 0]],
+                ["short header", [1, 0]],
+                ["truncated input", [1, 0, 0, 4, 1, 2, 0x19, 0, 0]],
+                ["missing output count", [1, 0, 0, 4, 1, 1, 0x19, 0]],
+                ["truncated output", [1, 0, 0, 4, 1, 1, 0x19, 0, 1, 0x06]],
+                ["trailing data", [1, 0, 0, 4, 1, 1, 0x19, 0, 0, 0]],
+            ] as const)("should ignore Match_Desc_req with %s", (_, bytes) => {
+                const request = Buffer.from(bytes);
+                expect(apsHandler.isZDORequestForCoordinator(0x0006, ZigbeeConsts.BCAST_RX_ON_WHEN_IDLE, undefined, request)).toBe(false);
+                expect(apsHandler.getCoordinatorZDOResponse(0x0006, request)).toBeUndefined();
+            });
+
+            it("should ignore requests sent to another node or only to low power routers", () => {
+                const request = Buffer.from([1, 0xfd, 0xff, 4, 1, 1, 0x19, 0, 0]);
+                expect(apsHandler.isZDORequestForCoordinator(0x0006, 0x1234, undefined, request)).toBe(false);
+                expect(apsHandler.isZDORequestForCoordinator(0x0006, ZigbeeConsts.BCAST_LOW_POWER_ROUTERS, undefined, request)).toBe(false);
+            });
+        });
+
+        it("should still require the coordinator address for broadcast Active_EP_req", () => {
+            const isActiveEpRequest = (data: Buffer) =>
+                apsHandler.isZDORequestForCoordinator(ZigbeeConsts.ACTIVE_ENDPOINTS_REQUEST, ZigbeeConsts.BCAST_RX_ON_WHEN_IDLE, undefined, data);
+
+            expect(isActiveEpRequest(Buffer.from([1, 0, 0]))).toBe(true);
+            expect(isActiveEpRequest(Buffer.from([1, 0xfd, 0xff]))).toBe(false);
+        });
+
         it("should respond to coordinator ZDO request", async () => {
             // Set up config attributes with sequence number at position 0
             const testNodeDesc = Buffer.from([0x42, 10, 11, 12, 13]);
