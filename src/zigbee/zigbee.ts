@@ -33,6 +33,7 @@ export const enum ZigbeeConsts {
     POWER_DESCRIPTOR_REQUEST = 0x0003,
     SIMPLE_DESCRIPTOR_REQUEST = 0x0004,
     ACTIVE_ENDPOINTS_REQUEST = 0x0005,
+    MATCH_DESCRIPTORS_REQUEST = 0x0006,
     END_DEVICE_ANNOUNCE = 0x0013,
     LQI_TABLE_REQUEST = 0x0031,
     ROUTING_TABLE_REQUEST = 0x0032,
@@ -65,6 +66,10 @@ export const enum ZigbeeConsts {
     SEC_CONTROL_KEY = 0x18,
     SEC_CONTROL_NONCE = 0x20,
     SEC_CONTROL_REQ_VERIFIED_FC = 0x40,
+}
+
+export function isBroadcastForCoordinator(address: number): boolean {
+    return address === ZigbeeConsts.BCAST_DEFAULT || address === ZigbeeConsts.BCAST_RX_ON_WHEN_IDLE || address === ZigbeeConsts.BCAST_SLEEPY;
 }
 
 /* Zigbee security levels. */
